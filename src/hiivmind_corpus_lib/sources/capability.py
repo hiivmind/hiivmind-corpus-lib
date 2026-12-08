@@ -20,10 +20,24 @@ from .types import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from ..config import Config
     from ..corpus import Corpus
 
 PENDING = "Pending re-scan"
+
+
+def by_section(config: Config) -> bool:
+    """Whether a new entry takes its source as its section: a corpus organised by source and rendered in tiers."""
+    return config.build is not None and config.build.organization == "by-source" and config.render.strategy == "tiered"
+
+
+def pending_entry(source_id: str, path: str, now: datetime, sectioned: bool) -> Entry:
+    """The entry a new file gets: stale since `now`, awaiting the scan that writes its summary and fields."""
+    return Entry(
+        id=f"{source_id}:{path}", source=source_id, path=path, stale=True, stale_since=now, category="unknown",
+        summary=PENDING, section=source_id if sectioned else None, tags=(), keywords=(), concepts=())
 
 
 @dataclass(frozen=True)
@@ -121,8 +135,7 @@ class SourcesCapability:
         now = corpus.now()
         before = corpus.index.load()
         entries = list(before.entries)
-        by_section = config.build is not None and config.build.organization == "by-source" \
-            and config.render.strategy == "tiered"
+        sectioned = by_section(config)
         skip = tuple(config.build.skip_sections or ()) if config.build else ()
         added: list[str] = []
         modified: list[str] = []
@@ -147,10 +160,7 @@ class SourcesCapability:
                 held = next((n for n, e in enumerate(entries) if e.id == entry_id), None)
                 if held is not None:
                     raise duplicate_id(entry_id, len(entries), held)
-                entries.append(Entry(
-                    id=entry_id, source=source_id, path=change.path, stale=True, stale_since=now,
-                    category="unknown", summary=PENDING, section=source_id if by_section else None,
-                    tags=(), keywords=(), concepts=()))
+                entries.append(pending_entry(source_id, change.path, now, sectioned))
                 added.append(entry_id)
                 stale_ids.append(entry_id)
             elif entry is not None and change.status != "D" and entry.id not in added:

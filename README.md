@@ -13,7 +13,7 @@ hatch run ruff:check
 hatch run mypy:check
 ```
 
-Python 3.12 or later. No test touches the network, runs `git` or downloads a model. [TESTING.md](TESTING.md) has every environment and command; [hatch.toml](hatch.toml) owns them, [pyproject.toml](pyproject.toml) the package and its dependencies.
+Python 3.12 or later. No test touches the network, runs `git` or downloads a model. [TESTING.md](TESTING.md) has every environment and command; [hatch.toml](hatch.toml) owns them, [pyproject.toml](pyproject.toml) the package and its dependencies. `agent-tools` comes from a checkout of [hiivmind-agent-core](https://github.com/hiivmind/hiivmind-agent-core) beside this repository (`../hiivmind-agent-core/packages/agent-tools`), as CI checks it out.
 
 ## Using it
 
@@ -59,6 +59,24 @@ corpus.graph.remove_entries({"polars:gone.md"})
 ```
 
 A malformed graph is `InvalidFile` on load. One that loads but breaks a rule is an `Issue`.
+
+### records
+
+`hiivmind_corpus_lib.records.CORPUS` is the corpus's records as one document store (agent-tools' `agent_tools.records`): `index.entries` (keyed by `id`), `graph.concepts` (keyed by the concept id) and `graph.relationships` (keyed by `from`, `type` and `to`).
+
+```python
+from agent_tools.records import Operation
+from hiivmind_corpus_lib.records import CORPUS
+
+CORPUS.get(corpus.path, "graph.concepts", "expressions")   # {"label": "Expressions", ...}, or None
+CORPUS.apply(corpus.path, [
+    Operation("create", "graph.concepts", "lazy-api", {"label": "Lazy API", "description": "..."}),
+    Operation("update", "index.entries", "polars:b.md", {"concepts": ["lazy-api"]}),
+])                                                          # Applied(ok=True, applied=2, changed=("graph.yaml", "index.yaml", "index.md"))
+CORPUS.validate(corpus.path)                                # the graph's rules, as Issue(document="graph", rule, severity, detail)
+```
+
+A batch is all or none and is saved by one `store.save`, with each changed document's meta stamped. A new entry needs `source` and `path` and is the pending entry a file git added gets (`stale`, `Pending re-scan`); a new relationship's `origin` is `manual` unless given. `apply` does not run the graph's rules. `document_store(clock)` is the same store on another clock.
 
 ### sources
 
