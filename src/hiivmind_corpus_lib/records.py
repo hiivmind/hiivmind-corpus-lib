@@ -79,6 +79,8 @@ def document_store(clock: Callable[[], datetime] | None = None) -> DocumentStore
             raise ValueError("a new entry needs source and path")
         corpus = opened(root)
         entry = pending_entry(values["source"], values["path"], corpus.now(), by_section(corpus.config.load()))
+        if entry.id != key:  # another key would be a second entry for the same file
+            raise ValueError(f"source {entry.source} and path {entry.path} make the id {entry.id}")
         return {**schema.mapping(entry), **values}
 
     def manual(values: dict[str, Any], key: Key, root: Path) -> dict[str, Any]:

@@ -130,3 +130,8 @@ def test_a_corpus_without_graph_yaml_can_create_its_first_concept(corpus):
                                                {"label": "Expressions", "description": "The expression API"})]).ok
     graph = corpus.graph._load()
     assert (graph.schema_version, graph.meta.concept_count, list(graph.concepts)) == (2, 1, ["expressions"])
+
+
+def test_e10_a_new_entry_whose_source_and_path_are_another_id_is_refused(corpus):
+    refused(corpus, [Operation("create", "index.entries", "polars:wrong.md", {"source": "polars", "path": "a.md"})], 0,
+            "index.entries polars:wrong.md: source polars and path a.md make the id polars:a.md")
