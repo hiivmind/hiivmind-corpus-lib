@@ -13,6 +13,7 @@ from hiivmind_corpus_lib.errors import NoSuchSource
 from hiivmind_corpus_lib.graph import Graph
 from hiivmind_corpus_lib.index import Entry, Index, IndexMeta
 from hiivmind_corpus_lib.schema import NULL
+from hiivmind_corpus_lib.sources.capability import by_section, pending_entry
 from hiivmind_corpus_lib.sources import (
     SOURCE_KINDS,
     Change,
@@ -123,6 +124,11 @@ def test_apply_update_example(corpus):
     assert corpus.index.load().meta.generated_at == FIXED
     page = corpus.path.joinpath("index.md").read_text()
     assert "polars:new.md" in page and "polars:gone.md" not in page
+
+
+def test_a_pending_entry_is_the_entry_an_added_file_gets(corpus):
+    corpus.sources.apply_update("polars", changes(("A", "new.md")), Head(NEW))
+    assert entries(corpus)["polars:new.md"] == pending_entry("polars", "new.md", FIXED, by_section(corpus.config.load()))
 
 
 def test_a_call_that_changes_nothing_writes_nothing(corpus):
