@@ -102,10 +102,10 @@ corpus.sources.apply_update("polars", changes, Head("43d7572..."))
 
 listing = Listing.of("43d7572...", paths_from_git_ls_tree, docs_root="docs/source")
 corpus.sources.drop_missing("polars", listing)
-corpus.sources.unindexed("polars", ["a.md", "new.md", "drafts/x.md"])
-# Unindexed(new=("new.md",), indexed=("a.md",), skipped=("drafts/x.md",))   paths relative to the docs root; skipped by build.skip_sections
 # DropResult(removed_ids=("polars:old.md",), skipped=None, outside_docs_root=0)
 # a listing of another commit: DropResult(removed_ids=(), skipped="head-mismatch", ...)
+corpus.sources.unindexed("polars", ["a.md", "new.md", "drafts/x.md"])
+# Unindexed(new=("new.md",), indexed=("a.md",), skipped=("drafts/x.md",))   paths relative to the docs root; skipped by build.skip_sections
 ```
 
 Observations handed in by nodes: `Head(sha)` for `git`, `generated-docs` and git-backed `obsidian`; `ManifestHash(sha256)` for `llms-txt`; `Snapshot(stamps)` for `web`, `local` and local `obsidian`; `Unobserved(reason)` for any kind whose observation failed. A path outside `docs_root` is dropped and counted in `outside_docs_root`.
