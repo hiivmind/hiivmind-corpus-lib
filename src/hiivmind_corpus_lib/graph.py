@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -11,6 +11,7 @@ from . import schema
 from .errors import InvalidFile
 from .files import write_set
 from .index import Entry, Index
+from .markdown import slug
 from .schema import _found
 from .yamlio import dump_yaml, load_yaml
 
@@ -82,6 +83,21 @@ class GraphOverview:
     concepts: tuple[ConceptSummary, ...]
     relationships: tuple[Relationship, ...]
     meta: GraphMeta | None
+
+
+@dataclass(frozen=True)
+class GraphWrite:
+    """What a graph write did: the concepts, relationships (`(from, type, to)`) and members it added and the ones asked
+    for that were there already, with the graph's issues after it; or why it wrote nothing, and the errors it would
+    have added."""
+    ok: bool
+    concepts: tuple[str, ...] = ()
+    relationships: tuple[tuple[str, str, str], ...] = ()
+    existing: tuple[tuple[str, str, str], ...] = ()
+    members: tuple[str, ...] = ()
+    issues: tuple[Issue, ...] = ()
+    reason: str | None = None
+    errors: tuple[Issue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,7 +175,10 @@ class GraphCapability:
         return not self.exists() or self._load().schema_version == 2
 
     def validate(self) -> GraphReport:
-        graph = self._load()
+        return self.report(self._load())
+
+    def report(self, graph: Graph) -> GraphReport:
+        """The six rules over `graph` and the entries of index.yaml."""
         entries = self._entries()
         concepts, relationships = graph.concepts or {}, graph.relationships or ()
         issues: list[Issue] = []
@@ -213,6 +232,29 @@ class GraphCapability:
 
         return GraphReport(len(concepts), len(relationships), tuple(issues),
                            not any(i.severity == "error" for i in issues))
+
+    def add_concept(self, label: str, description: str, tags: Sequence[str], entry_ids: Sequence[str]) -> GraphWrite:
+        """Add the concept `slug(label)` with the entries `entry_ids` as members, each keeping its concepts, in one
+        write that adds no error to the graph."""
+        from agent_tools.records import Operation
+
+        from .records import guarded_apply
+
+        concept_id = slug(label)
+        if not concept_id:
+            return GraphWrite(ok=False, reason="the label has no letters or digits")
+        entries = {e.id: e for e in self._entries()}
+        operations = [Operation("create", "graph.concepts", concept_id,
+                                {"label": label, "description": description, "tags": list(tags)})]
+        members = tuple(dict.fromkeys(entry_ids))
+        for entry_id in members:
+            had = tuple(entries[entry_id].concepts or ()) if entry_id in entries else ()
+            if concept_id not in had:   # an absent entry is refused by the store
+                operations.append(Operation("update", "index.entries", entry_id, {"concepts": [*had, concept_id]}))
+        applied, issues, added = guarded_apply(self._corpus, operations)
+        if not applied.ok:
+            return GraphWrite(ok=False, reason=applied.reason, errors=added)
+        return GraphWrite(ok=True, concepts=(concept_id,), members=members, issues=issues)
 
     def remove_entries(self, ids: Iterable[str]) -> None:
         if not self.exists():

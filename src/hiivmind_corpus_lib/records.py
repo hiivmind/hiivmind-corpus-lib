@@ -8,19 +8,20 @@ added gets; a new relationship's origin is `manual` unless given. `validate` is 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from agent_tools.records import Collection, Document, DocumentStore, Issue, Key
+from agent_tools.records import Applied, Collection, Document, DocumentStore, Issue, Key, Operation
 
 from . import graph as graph_module
 from . import index as index_module
 from . import schema, store
 from .corpus import Corpus
 from .errors import InvalidFile
+from .files import write_set
 from .graph import Concept, Graph, GraphMeta, Relationship
 from .index import Entry, IndexMeta
 from .sources.capability import by_section, pending_entry
@@ -104,3 +105,36 @@ def document_store(clock: Callable[[], datetime] | None = None) -> DocumentStore
 
 
 CORPUS = document_store()
+
+
+def _graph_issues(corpus: Corpus) -> tuple[graph_module.Issue, ...]:
+    """The graph's issues; with no graph.yaml, those of an empty graph (the entries' concepts dangle already)."""
+    graph = corpus.graph
+    return graph.report(graph._load() if graph.exists() else Graph(schema_version=2)).issues
+
+
+def _written(corpus: Corpus) -> dict[str, bytes]:
+    """The files a save of the store may change, by name, as they are now."""
+    return {p.name: p.read_bytes() for p in corpus.path.iterdir()
+            if p.is_file() and (p.name in (graph_module.FILE, index_module.FILE)
+                                or (p.name.startswith("index") and p.name.endswith(".md")))}
+
+
+def guarded_apply(corpus: Corpus, operations: Sequence[Operation]) \
+        -> tuple[Applied, tuple[graph_module.Issue, ...], tuple[graph_module.Issue, ...]]:
+    """Apply `operations` to the corpus's store unless they add an error to the graph's rules. Returns what `apply` did,
+    the graph's issues after, and the errors the write added; a write that added one is put back, file by file, as the
+    corpus had them, and comes back refused."""
+    before = {(i.rule, i.detail) for i in _graph_issues(corpus) if i.severity == "error"}
+    files = _written(corpus)
+    applied = document_store(corpus.now).apply(corpus.path, operations)
+    if not applied.ok:
+        return applied, (), ()
+    issues = _graph_issues(corpus)
+    added = tuple(i for i in issues if i.severity == "error" and (i.rule, i.detail) not in before)
+    if not added:
+        return applied, issues, ()
+    now = _written(corpus)
+    write_set(corpus.path, {name: text.decode("utf-8") for name, text in files.items()},
+              [name for name in now if name not in files])
+    return Applied(ok=False, reason="the write would add errors to the graph"), issues, added
