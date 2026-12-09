@@ -8,7 +8,7 @@ import pytest
 from support import corpus_dir, golden, open_corpus
 
 from hiivmind_corpus_lib.errors import InvalidFile
-from hiivmind_corpus_lib.graph import Graph, GraphReport, Issue
+from hiivmind_corpus_lib.graph import ConceptSummary, Graph, GraphReport, Issue
 from hiivmind_corpus_lib.index import Index
 
 META = "meta:\n  generated_at: \"2026-01-01T00:00:00Z\"\n  concept_count: 2\n  relationship_count: 1\n"
@@ -222,3 +222,27 @@ def test_remove_entries_schema_1_keeps_an_empty_relationships_list(tmp_path):
     corpus.graph.remove_entries({"sas:a.md"})
     out = (corpus.path / "graph.yaml").read_text()
     assert "relationships: []\n" in out and "      - sas:a.md" not in out
+
+
+# --- overview and writable (the authoring nodes, backlog 46) ----------------------------------------------------------
+
+def test_overview_counts_the_entries_of_each_concept(tmp_path):
+    overview = open_corpus(tmp_path).graph.overview()
+    assert overview.concepts == (ConceptSummary("expressions", "Expressions", "The expression API", ("core",), 3),)
+    assert (overview.relationships, overview.schema_version, overview.meta.concept_count) == ((), 2, 1)
+
+
+def test_a_concept_no_entry_names_counts_zero(tmp_path):
+    corpus = with_graph(tmp_path, graph_text())
+    counts = {c.id: c.entries for c in corpus.graph.overview().concepts}
+    assert counts == {"expressions": 3, "other": 0}
+    assert [(r.from_, r.type, r.to) for r in corpus.graph.overview().relationships] == [("expressions", "see-also", "other")]
+
+
+def test_writable_for_v2_or_no_graph_not_for_v1(tmp_path):
+    corpus = open_corpus(tmp_path)
+    assert corpus.graph.writable()
+    (corpus.path / "graph.yaml").write_text(graph_text(version="1"), encoding="utf-8")
+    assert not corpus.graph.writable()
+    (corpus.path / "graph.yaml").unlink()
+    assert corpus.graph.writable()

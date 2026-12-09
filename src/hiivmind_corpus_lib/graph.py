@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from . import schema
 from .errors import InvalidFile
 from .files import write_set
-from .index import Index
+from .index import Entry, Index
 from .schema import _found
 from .yamlio import dump_yaml, load_yaml
 
@@ -68,6 +68,23 @@ class GraphReport:
 
 
 @dataclass(frozen=True)
+class ConceptSummary:
+    id: str
+    label: str | None
+    description: str | None
+    tags: tuple[str, ...]
+    entries: int   # how many entries of index.yaml list the concept
+
+
+@dataclass(frozen=True)
+class GraphOverview:
+    schema_version: int | None
+    concepts: tuple[ConceptSummary, ...]
+    relationships: tuple[Relationship, ...]
+    meta: GraphMeta | None
+
+
+@dataclass(frozen=True)
 class Graph:
     schema_version: int | None = None
     concepts: dict[str, Concept] | None = None
@@ -122,10 +139,28 @@ class GraphCapability:
     def _load(self) -> Graph:
         return Graph.loads((self._corpus.path / FILE).read_text(encoding="utf-8"))
 
+    def _entries(self) -> tuple[Entry, ...]:
+        index_file = self._corpus.path / INDEX_FILE
+        return Index.loads(index_file.read_text(encoding="utf-8")).entries if index_file.is_file() else ()
+
+    def overview(self) -> GraphOverview:
+        """The concepts in file order, each with how many entries name it; the relationships; the meta."""
+        graph = self._load()
+        named: dict[str, int] = {}
+        for entry in self._entries():
+            for cid in entry.concepts or ():
+                named[cid] = named.get(cid, 0) + 1
+        concepts = tuple(ConceptSummary(cid, c.label, c.description, tuple(c.tags or ()), named.get(cid, 0))
+                         for cid, c in (graph.concepts or {}).items())
+        return GraphOverview(graph.schema_version, concepts, tuple(graph.relationships or ()), graph.meta)
+
+    def writable(self) -> bool:
+        """True when there is no graph.yaml or it is schema version 2: a v1 graph fails the rules after any write."""
+        return not self.exists() or self._load().schema_version == 2
+
     def validate(self) -> GraphReport:
         graph = self._load()
-        index_file = self._corpus.path / INDEX_FILE
-        entries = Index.loads(index_file.read_text(encoding="utf-8")).entries if index_file.is_file() else ()
+        entries = self._entries()
         concepts, relationships = graph.concepts or {}, graph.relationships or ()
         issues: list[Issue] = []
 

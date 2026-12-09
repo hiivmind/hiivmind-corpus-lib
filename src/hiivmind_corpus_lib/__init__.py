@@ -22,7 +22,7 @@ from .errors import (
     WriteFailed,
 )
 from .filemeta import FileMetadata, file_metadata, slug
-from .graph import Graph, GraphReport, Issue
+from .graph import ConceptSummary, Graph, GraphOverview, GraphReport, Issue
 from .index import AssignResult, Entry, Heading, Index, Merge, MergeResult, ScanBatch, SetResult, Skip, ThinResult
 from .markdown import HeadingLine, Link, headings, links
 from .migration import MigrationResult
@@ -54,7 +54,8 @@ from .tokens import Tokenizer, TokenMethod, count_tokens
 
 __all__ = [
     "AssignResult", "Change", "Changes", "Config", "Corpus", "CorpusError", "DropResult", "EmbedResult",
-    "EmbeddingsState", "Entry", "ExtraMissing", "FileMetadata", "Freshness", "Graph", "GraphReport", "Head",
+    "ConceptSummary", "EmbeddingsState", "Entry", "ExtraMissing", "FileMetadata", "Freshness", "Graph", "GraphOverview",
+    "GraphReport", "Head",
     "Heading", "Index", "IndexFormat", "InvalidChanges", "InvalidFile", "Issue", "Listing", "Location",
     "ManifestHash", "MergeResult", "MigrationRefused", "MigrationResult", "NULL", "NoModel", "NoSuchEntry",
     "NoSuchSource", "NotACorpus", "Observation", "Preview", "Refusal", "RenderResult", "SOURCE_KINDS", "ScanBatch",
