@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -59,6 +59,15 @@ class DropResult:
     outside_docs_root: int
 
 
+@dataclass(frozen=True)
+class Unindexed:
+    """Paths of one source, relative to its docs root, in the order given: with no entry, with one, and in a section
+    `build.skip_sections` leaves out."""
+    new: tuple[str, ...]
+    indexed: tuple[str, ...]
+    skipped: tuple[str, ...]
+
+
 def _skipped(path: str, sections: tuple[str, ...]) -> bool:
     """A skip section matches the directory components of the path (a section may span several)."""
     parts = path.split("/")[:-1]
@@ -104,6 +113,24 @@ class SourcesCapability:
                 error = f"source `{source.id}`: {reason}"
             out.append(SourceStatus(source.id, source.type, state, error))
         return tuple(out)
+
+    def unindexed(self, source_id: str, paths: Sequence[str]) -> Unindexed:
+        """Which of `paths` have no entry and are not in a skipped section; an unknown source is NoSuchSource."""
+        config = self._corpus.config.load()
+        self._source(config, source_id)
+        index = self._corpus.index.load()
+        skip = tuple(config.build.skip_sections or ()) if config.build else ()
+        new: list[str] = []
+        indexed: list[str] = []
+        skipped: list[str] = []
+        for path in dict.fromkeys(paths):
+            if index.find(source_id, path) is not None:
+                indexed.append(path)
+            elif _skipped(path, skip):
+                skipped.append(path)
+            else:
+                new.append(path)
+        return Unindexed(tuple(new), tuple(indexed), tuple(skipped))
 
     def _source(self, config: Config, source_id: str):
         return config.source(source_id)

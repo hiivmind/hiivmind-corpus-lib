@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 from . import schema
 from .errors import InvalidFile
 from .files import write_set
-from .index import Index
+from .index import Entry, Index
+from .markdown import slug
 from .schema import _found
 from .yamlio import dump_yaml, load_yaml
 
@@ -68,6 +69,46 @@ class GraphReport:
 
 
 @dataclass(frozen=True)
+class ConceptSummary:
+    id: str
+    label: str | None
+    description: str | None
+    tags: tuple[str, ...]
+    entries: int   # how many entries of index.yaml list the concept
+
+
+@dataclass(frozen=True)
+class GraphOverview:
+    schema_version: int | None
+    concepts: tuple[ConceptSummary, ...]
+    relationships: tuple[Relationship, ...]
+    meta: GraphMeta | None
+
+
+@dataclass(frozen=True)
+class GraphWrite:
+    """What a graph write did: the concepts, relationships (`(from, type, to)`) and members it added and the ones asked
+    for that were there already, with the graph's issues after it; or why it wrote nothing, and the errors it would
+    have added."""
+    ok: bool
+    concepts: tuple[str, ...] = ()
+    relationships: tuple[tuple[str, str, str], ...] = ()
+    existing: tuple[tuple[str, str, str], ...] = ()
+    members: tuple[str, ...] = ()
+    issues: tuple[Issue, ...] = ()
+    reason: str | None = None
+    errors: tuple[Issue, ...] = ()
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """Two concepts that look related and are not, in concept order, with why."""
+    from_: str
+    to: str
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Graph:
     schema_version: int | None = None
     concepts: dict[str, Concept] | None = None
@@ -122,10 +163,31 @@ class GraphCapability:
     def _load(self) -> Graph:
         return Graph.loads((self._corpus.path / FILE).read_text(encoding="utf-8"))
 
-    def validate(self) -> GraphReport:
-        graph = self._load()
+    def _entries(self) -> tuple[Entry, ...]:
         index_file = self._corpus.path / INDEX_FILE
-        entries = Index.loads(index_file.read_text(encoding="utf-8")).entries if index_file.is_file() else ()
+        return Index.loads(index_file.read_text(encoding="utf-8")).entries if index_file.is_file() else ()
+
+    def overview(self) -> GraphOverview:
+        """The concepts in file order, each with how many entries name it; the relationships; the meta."""
+        graph = self._load()
+        named: dict[str, int] = {}
+        for entry in self._entries():
+            for cid in entry.concepts or ():
+                named[cid] = named.get(cid, 0) + 1
+        concepts = tuple(ConceptSummary(cid, c.label, c.description, tuple(c.tags or ()), named.get(cid, 0))
+                         for cid, c in (graph.concepts or {}).items())
+        return GraphOverview(graph.schema_version, concepts, tuple(graph.relationships or ()), graph.meta)
+
+    def writable(self) -> bool:
+        """True when there is no graph.yaml or it is schema version 2: a v1 graph fails the rules after any write."""
+        return not self.exists() or self._load().schema_version == 2
+
+    def validate(self) -> GraphReport:
+        return self.report(self._load())
+
+    def report(self, graph: Graph) -> GraphReport:
+        """The six rules over `graph` and the entries of index.yaml."""
+        entries = self._entries()
         concepts, relationships = graph.concepts or {}, graph.relationships or ()
         issues: list[Issue] = []
 
@@ -178,6 +240,90 @@ class GraphCapability:
 
         return GraphReport(len(concepts), len(relationships), tuple(issues),
                            not any(i.severity == "error" for i in issues))
+
+    def add_concept(self, label: str, description: str, tags: Sequence[str], entry_ids: Sequence[str]) -> GraphWrite:
+        """Add the concept `slug(label)` with the entries `entry_ids` as members, each keeping its concepts, in one
+        write that adds no error to the graph."""
+        from agent_tools.records import Operation
+
+        from .records import guarded_apply
+
+        concept_id = slug(label)
+        if not concept_id:
+            return GraphWrite(ok=False, reason="the label has no letters or digits")
+        entries = {e.id: e for e in self._entries()}
+        operations = [Operation("create", "graph.concepts", concept_id,
+                                {"label": label, "description": description, "tags": list(tags)})]
+        members = tuple(dict.fromkeys(entry_ids))
+        for entry_id in members:
+            had = tuple(entries[entry_id].concepts or ()) if entry_id in entries else ()
+            if concept_id not in had:   # an absent entry is refused by the store
+                operations.append(Operation("update", "index.entries", entry_id, {"concepts": [*had, concept_id]}))
+        applied, issues, added = guarded_apply(self._corpus, operations)
+        if not applied.ok:
+            return GraphWrite(ok=False, reason=applied.reason, errors=added)
+        return GraphWrite(ok=True, concepts=(concept_id,), members=members, issues=issues)
+
+    def add_relationships(self, relationships: Sequence[Mapping[str, str]]) -> GraphWrite:
+        """Add each `{from, type, to, evidence?}` with origin `manual` in one write that adds no error to the graph.
+        Every item is checked first: an end that is not a concept, or a type outside the vocabulary, refuses them all;
+        one the graph has already is reported in `existing`."""
+        from agent_tools.records import Operation
+
+        from .records import guarded_apply
+
+        graph = self._load() if self.exists() else Graph(schema_version=2)
+        concepts = graph.concepts or {}
+        have = {(r.from_, r.type, r.to) for r in graph.relationships or ()}
+        new: dict[tuple[str, str, str], str | None] = {}
+        existing: dict[tuple[str, str, str], None] = {}
+        for item in relationships:
+            key = (str(item.get("from")), str(item.get("type")), str(item.get("to")))
+            for end in (key[0], key[2]):
+                if end not in concepts:
+                    return GraphWrite(ok=False, reason=f"{end} is not a concept of this corpus")
+            if key[1] not in RELATIONSHIP_TYPES:
+                return GraphWrite(ok=False, reason=f"{key[1]} is not a relationship type: {', '.join(RELATIONSHIP_TYPES)}")
+            if key in have:
+                existing[key] = None
+            else:
+                new.setdefault(key, item.get("evidence"))
+        if not new:
+            return GraphWrite(ok=True, existing=tuple(existing), issues=self.report(graph).issues)
+        operations = [Operation("create", "graph.relationships", list(key), {"evidence": evidence} if evidence else {})
+                      for key, evidence in new.items()]
+        applied, issues, added = guarded_apply(self._corpus, operations)
+        if not applied.ok:
+            return GraphWrite(ok=False, reason=applied.reason, errors=added)
+        return GraphWrite(ok=True, relationships=tuple(new), existing=tuple(existing), issues=issues)
+
+    def relationship_candidates(self) -> tuple[Candidate, ...]:
+        """Each pair of concepts with no relationship either way that share two tags or more, or whose entries link
+        to each other; reasons: the shared tags, then the links from the first's entries, then from the second's."""
+        graph = self._load()
+        concepts = graph.concepts or {}
+        related = {frozenset((r.from_, r.to)) for r in graph.relationships or ()}
+        members: dict[str, set[str]] = {cid: set() for cid in concepts}
+        entries = self._entries()
+        for entry in entries:
+            for cid in entry.concepts or ():
+                members.get(cid, set()).add(entry.id)
+        ids = list(concepts)
+        found = []
+        for n, first in enumerate(ids):
+            for second in ids[n + 1:]:
+                if frozenset((first, second)) in related:
+                    continue
+                reasons: list[str] = []
+                shared = [t for t in concepts[first].tags or () if t in (concepts[second].tags or ())]
+                if len(shared) >= 2:
+                    reasons.append(f"shared tags: {', '.join(shared)}")
+                for source, target in ((first, second), (second, first)):
+                    reasons += [f"{e.id} links to {to}" for e in entries if e.id in members[source]
+                                for to in e.links_to or () if to in members[target] and to != e.id]
+                if reasons:
+                    found.append(Candidate(first, second, tuple(reasons)))
+        return tuple(found)
 
     def remove_entries(self, ids: Iterable[str]) -> None:
         if not self.exists():

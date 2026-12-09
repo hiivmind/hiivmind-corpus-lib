@@ -22,7 +22,7 @@ from .errors import (
     WriteFailed,
 )
 from .filemeta import FileMetadata, file_metadata, slug
-from .graph import Graph, GraphReport, Issue
+from .graph import Candidate, ConceptSummary, Graph, GraphOverview, GraphReport, GraphWrite, Issue
 from .index import AssignResult, Entry, Heading, Index, Merge, MergeResult, ScanBatch, SetResult, Skip, ThinResult
 from .markdown import HeadingLine, Link, headings, links
 from .migration import MigrationResult
@@ -46,6 +46,7 @@ from .sources import (
     Snapshot,
     SourceStatus,
     Unobserved,
+    Unindexed,
     UpdateResult,
     parse_name_status,
 )
@@ -54,11 +55,12 @@ from .tokens import Tokenizer, TokenMethod, count_tokens
 
 __all__ = [
     "AssignResult", "Change", "Changes", "Config", "Corpus", "CorpusError", "DropResult", "EmbedResult",
-    "EmbeddingsState", "Entry", "ExtraMissing", "FileMetadata", "Freshness", "Graph", "GraphReport", "Head",
+    "ConceptSummary", "EmbeddingsState", "Entry", "ExtraMissing", "FileMetadata", "Freshness", "Graph", "GraphOverview",
+    "GraphReport", "GraphWrite", "Candidate", "Head",
     "Heading", "Index", "IndexFormat", "InvalidChanges", "InvalidFile", "Issue", "Listing", "Location",
     "ManifestHash", "MergeResult", "MigrationRefused", "MigrationResult", "NULL", "NoModel", "NoSuchEntry",
     "NoSuchSource", "NotACorpus", "Observation", "Preview", "Refusal", "RenderResult", "SOURCE_KINDS", "ScanBatch",
-    "SetResult", "Skip", "Snapshot", "SourceStatus", "Status", "Unobserved", "UpdateResult", "WriteFailed",
+    "SetResult", "Skip", "Snapshot", "SourceStatus", "Status", "Unindexed", "Unobserved", "UpdateResult", "WriteFailed",
     "file_metadata", "parse_name_status", "slug",
     "Chunk", "ChunkEmbedResult", "Coverage", "EmbeddingsMeta", "HeadingLine", "Hit", "LargeFile", "Link", "Merge",
     "Mode", "ModelMismatch", "NavFormat", "NavItem", "Navigation", "NoEmbeddings", "NoTextIndex", "Section",
