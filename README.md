@@ -56,9 +56,17 @@ corpus.index.merge_scans(scans, failures)   # MergeResult(enriched=(...), skippe
 report = corpus.graph.validate()   # GraphReport(concepts=19, relationships=24, issues=(Issue(severity, rule, detail), ...), valid=True)
 corpus.graph.exists()
 corpus.graph.remove_entries({"polars:gone.md"})
+corpus.graph.overview()            # GraphOverview(schema_version=2, concepts=(ConceptSummary(id, label, description, tags, entries=3), ...), relationships, meta)
+corpus.graph.writable()            # no graph.yaml, or schema version 2
+corpus.graph.add_concept("Lazy API", "Deferred execution", ["lazy"], ["polars:b.md"])
+# GraphWrite(ok=True, concepts=("lazy-api",), members=("polars:b.md",), issues=(...))
+corpus.graph.add_relationships([{"from": "expressions", "type": "see-also", "to": "lazy-api"}])
+corpus.graph.relationship_candidates()   # (Candidate("expressions", "lazy-api", ("polars:a.md links to polars:b.md", ...)), ...)
 ```
 
 A malformed graph is `InvalidFile` on load. One that loads but breaks a rule is an `Issue`.
+
+`add_concept` and `add_relationships` write through the records store in one batch that adds no error to the graph: they compare the graph's errors before and after, and a write that would add one is put back (`graph.yaml`, `index.yaml`, `index*.md`) and comes back `ok=False` with the errors. A concept's id is `slug(label)`; its members keep the concepts they had. A relationship whose end is not a concept, or whose type is outside the vocabulary, refuses the call; one already in the graph is reported in `existing`. The errors the graph had before are reported in `issues`, not blamed on the write.
 
 ### records
 
@@ -94,6 +102,8 @@ corpus.sources.apply_update("polars", changes, Head("43d7572..."))
 
 listing = Listing.of("43d7572...", paths_from_git_ls_tree, docs_root="docs/source")
 corpus.sources.drop_missing("polars", listing)
+corpus.sources.unindexed("polars", ["a.md", "new.md", "drafts/x.md"])
+# Unindexed(new=("new.md",), indexed=("a.md",), skipped=("drafts/x.md",))   paths relative to the docs root; skipped by build.skip_sections
 # DropResult(removed_ids=("polars:old.md",), skipped=None, outside_docs_root=0)
 # a listing of another commit: DropResult(removed_ids=(), skipped="head-mismatch", ...)
 ```

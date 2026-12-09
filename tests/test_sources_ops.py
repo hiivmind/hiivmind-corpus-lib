@@ -27,6 +27,7 @@ from hiivmind_corpus_lib.sources import (
     Snapshot,
     SourceStatus,
     Unobserved,
+    Unindexed,
     UpdateResult,
 )
 
@@ -366,3 +367,17 @@ def test_merging_a_parent_makes_its_sections_current_and_the_corpus_needs_no_ref
     assert found["docs:g.md#s1"].summary == "kept"
     report = corpus.status.report({"docs": Head(RIGHT)})
     assert report.stale_entries == 0 and report.refresh_needed is False
+
+
+# --- unindexed (the authoring node index/enhance, backlog 46) ----------------------------------------------------------
+
+def test_unindexed_sorts_paths_into_new_indexed_and_skipped(corpus):
+    put_config(corpus, build=Build(skip_sections=("drafts",)))
+    paths = ["user-guide/a.md", "new.md", "drafts/x.md", "new.md"]
+    assert corpus.sources.unindexed("polars", paths) == Unindexed(
+        new=("new.md",), indexed=("user-guide/a.md",), skipped=("drafts/x.md",))
+
+
+def test_unindexed_names_an_unknown_source(corpus):
+    with pytest.raises(NoSuchSource):
+        corpus.sources.unindexed("nope", ["a.md"])

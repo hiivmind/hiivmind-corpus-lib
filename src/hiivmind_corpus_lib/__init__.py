@@ -46,6 +46,7 @@ from .sources import (
     Snapshot,
     SourceStatus,
     Unobserved,
+    Unindexed,
     UpdateResult,
     parse_name_status,
 )
@@ -59,7 +60,7 @@ __all__ = [
     "Heading", "Index", "IndexFormat", "InvalidChanges", "InvalidFile", "Issue", "Listing", "Location",
     "ManifestHash", "MergeResult", "MigrationRefused", "MigrationResult", "NULL", "NoModel", "NoSuchEntry",
     "NoSuchSource", "NotACorpus", "Observation", "Preview", "Refusal", "RenderResult", "SOURCE_KINDS", "ScanBatch",
-    "SetResult", "Skip", "Snapshot", "SourceStatus", "Status", "Unobserved", "UpdateResult", "WriteFailed",
+    "SetResult", "Skip", "Snapshot", "SourceStatus", "Status", "Unindexed", "Unobserved", "UpdateResult", "WriteFailed",
     "file_metadata", "parse_name_status", "slug",
     "Chunk", "ChunkEmbedResult", "Coverage", "EmbeddingsMeta", "HeadingLine", "Hit", "LargeFile", "Link", "Merge",
     "Mode", "ModelMismatch", "NavFormat", "NavItem", "Navigation", "NoEmbeddings", "NoTextIndex", "Section",
