@@ -101,6 +101,14 @@ class GraphWrite:
 
 
 @dataclass(frozen=True)
+class Candidate:
+    """Two concepts that look related and are not, in concept order, with why."""
+    from_: str
+    to: str
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Graph:
     schema_version: int | None = None
     concepts: dict[str, Concept] | None = None
@@ -255,6 +263,67 @@ class GraphCapability:
         if not applied.ok:
             return GraphWrite(ok=False, reason=applied.reason, errors=added)
         return GraphWrite(ok=True, concepts=(concept_id,), members=members, issues=issues)
+
+    def add_relationships(self, relationships: Sequence[Mapping[str, str]]) -> GraphWrite:
+        """Add each `{from, type, to, evidence?}` with origin `manual` in one write that adds no error to the graph.
+        Every item is checked first: an end that is not a concept, or a type outside the vocabulary, refuses them all;
+        one the graph has already is reported in `existing`."""
+        from agent_tools.records import Operation
+
+        from .records import guarded_apply
+
+        graph = self._load() if self.exists() else Graph(schema_version=2)
+        concepts = graph.concepts or {}
+        have = {(r.from_, r.type, r.to) for r in graph.relationships or ()}
+        new: dict[tuple[str, str, str], str | None] = {}
+        existing: dict[tuple[str, str, str], None] = {}
+        for item in relationships:
+            key = (str(item.get("from")), str(item.get("type")), str(item.get("to")))
+            for end in (key[0], key[2]):
+                if end not in concepts:
+                    return GraphWrite(ok=False, reason=f"{end} is not a concept of this corpus")
+            if key[1] not in RELATIONSHIP_TYPES:
+                return GraphWrite(ok=False, reason=f"{key[1]} is not a relationship type: {', '.join(RELATIONSHIP_TYPES)}")
+            if key in have:
+                existing[key] = None
+            else:
+                new.setdefault(key, item.get("evidence"))
+        if not new:
+            return GraphWrite(ok=True, existing=tuple(existing), issues=self.report(graph).issues)
+        operations = [Operation("create", "graph.relationships", list(key), {"evidence": evidence} if evidence else {})
+                      for key, evidence in new.items()]
+        applied, issues, added = guarded_apply(self._corpus, operations)
+        if not applied.ok:
+            return GraphWrite(ok=False, reason=applied.reason, errors=added)
+        return GraphWrite(ok=True, relationships=tuple(new), existing=tuple(existing), issues=issues)
+
+    def relationship_candidates(self) -> tuple[Candidate, ...]:
+        """Each pair of concepts with no relationship either way that share two tags or more, or whose entries link
+        to each other; reasons: the shared tags, then the links from the first's entries, then from the second's."""
+        graph = self._load()
+        concepts = graph.concepts or {}
+        related = {frozenset((r.from_, r.to)) for r in graph.relationships or ()}
+        members: dict[str, set[str]] = {cid: set() for cid in concepts}
+        entries = self._entries()
+        for entry in entries:
+            for cid in entry.concepts or ():
+                members.get(cid, set()).add(entry.id)
+        ids = list(concepts)
+        found = []
+        for n, first in enumerate(ids):
+            for second in ids[n + 1:]:
+                if frozenset((first, second)) in related:
+                    continue
+                reasons: list[str] = []
+                shared = [t for t in concepts[first].tags or () if t in (concepts[second].tags or ())]
+                if len(shared) >= 2:
+                    reasons.append(f"shared tags: {', '.join(shared)}")
+                for source, target in ((first, second), (second, first)):
+                    reasons += [f"{e.id} links to {to}" for e in entries if e.id in members[source]
+                                for to in e.links_to or () if to in members[target] and to != e.id]
+                if reasons:
+                    found.append(Candidate(first, second, tuple(reasons)))
+        return tuple(found)
 
     def remove_entries(self, ids: Iterable[str]) -> None:
         if not self.exists():

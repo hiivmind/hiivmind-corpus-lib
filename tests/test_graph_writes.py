@@ -5,7 +5,7 @@ from dataclasses import replace
 from agent_tools.records import Operation
 from support import open_corpus
 
-from hiivmind_corpus_lib.graph import GraphWrite, Issue
+from hiivmind_corpus_lib.graph import Candidate, GraphWrite, Issue
 from hiivmind_corpus_lib.index import Index
 from hiivmind_corpus_lib.records import guarded_apply
 
@@ -107,3 +107,55 @@ def test_a_refused_first_write_leaves_no_graph_yaml(tmp_path):
     assert not applied.ok and new
     assert not (corpus.path / "graph.yaml").exists()
     assert Index.loads((corpus.path / "index.yaml").read_text()).entries[2].concepts == ("expressions",)
+
+
+SEE_ALSO = {"from": "expressions", "type": "see-also", "to": "lazy-api"}
+
+
+def with_lazy(tmp_path):
+    corpus = open_corpus(tmp_path)
+    assert corpus.graph.add_concept("Lazy API", "D", ["lazy"], ["polars:b.md"]).ok
+    return corpus
+
+
+def test_add_relationships_writes_them_with_origin_manual(tmp_path):
+    corpus = with_lazy(tmp_path)
+    result = corpus.graph.add_relationships([{**SEE_ALSO, "evidence": "polars:a.md"}])
+    assert (result.ok, result.relationships, result.existing) == (True, (("expressions", "see-also", "lazy-api"),), ())
+    graph = corpus.graph._load()
+    [rel] = graph.relationships
+    assert (rel.origin, rel.evidence, graph.meta.relationship_count) == ("manual", "polars:a.md", 1)
+
+
+def test_an_unknown_concept_or_type_is_refused_and_nothing_is_written(tmp_path):
+    corpus = with_lazy(tmp_path)
+    before = files(corpus)
+    assert corpus.graph.add_relationships([SEE_ALSO, {**SEE_ALSO, "to": "streaming"}]) == GraphWrite(
+        ok=False, reason="streaming is not a concept of this corpus")
+    assert corpus.graph.add_relationships([{**SEE_ALSO, "type": "uses"}]) == GraphWrite(
+        ok=False, reason="uses is not a relationship type: includes, depends-on, see-also, extends, contrast-with")
+    assert files(corpus) == before
+
+
+def test_a_relationship_already_there_is_skipped(tmp_path):
+    corpus = with_lazy(tmp_path)
+    assert corpus.graph.add_relationships([SEE_ALSO]).ok
+    before = files(corpus)
+    result = corpus.graph.add_relationships([SEE_ALSO])
+    assert (result.ok, result.relationships, result.existing) == (True, (), (("expressions", "see-also", "lazy-api"),))
+    assert files(corpus) == before
+
+
+def test_candidates_from_links_between_members(tmp_path):
+    corpus = with_lazy(tmp_path)
+    assert corpus.graph.relationship_candidates() == (
+        Candidate("expressions", "lazy-api", ("polars:a.md links to polars:b.md", "polars:b.md links to polars:a.md")),)
+
+
+def test_candidates_from_two_shared_tags_and_none_for_related_pairs(tmp_path):
+    corpus = open_corpus(tmp_path)
+    assert corpus.graph.add_concept("Lazy API", "D", ["core", "fast"], []).ok
+    assert corpus.graph.add_concept("Streaming", "S", ["core", "fast"], []).ok
+    assert Candidate("lazy-api", "streaming", ("shared tags: core, fast",)) in corpus.graph.relationship_candidates()
+    assert corpus.graph.add_relationships([{"from": "streaming", "type": "extends", "to": "lazy-api"}]).ok
+    assert [c for c in corpus.graph.relationship_candidates() if {c.from_, c.to} == {"lazy-api", "streaming"}] == []

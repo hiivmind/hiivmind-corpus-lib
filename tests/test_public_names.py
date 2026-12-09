@@ -19,7 +19,7 @@ MergeResult Skip AssignResult SetResult ScanBatch RenderResult Preview EmbedResu
 Heading GraphReport Issue Config Index Entry Graph NULL SOURCE_KINDS file_metadata slug
 count_tokens Tokenizer TokenMethod HeadingLine Link headings links Section sections Strategy Chunk chunks NavFormat
 NavItem Coverage Navigation navigation_of LargeFile Merge ThinResult ChunkEmbedResult EmbeddingsMeta Mode Hit ConceptSummary
-GraphOverview GraphWrite
+GraphOverview GraphWrite Candidate
 NoEmbeddings ModelMismatch NoTextIndex""".split()
 
 KIND_CLASSES = ("GitSource", "GeneratedDocsSource", "ObsidianSource", "SelfSource", "LocalSource", "WebSource",
@@ -29,7 +29,7 @@ RESULTS = ("Head ManifestHash Snapshot Unobserved Change Changes Listing Locatio
            "DropResult MergeResult Skip AssignResult SetResult ScanBatch RenderResult Preview EmbedResult "
            "MigrationResult FileMetadata Heading GraphReport Issue HeadingLine Link Section Chunk NavItem Coverage "
            "Navigation LargeFile Merge ThinResult ChunkEmbedResult EmbeddingsMeta Hit").split()
-RESULTS += ("ConceptSummary", "GraphOverview", "GraphWrite")
+RESULTS += ("ConceptSummary", "GraphOverview", "GraphWrite", "Candidate")
 ENUMS = ("Freshness", "IndexFormat", "EmbeddingsState", "Refusal", "TokenMethod", "Strategy", "NavFormat", "Mode")
 
 
