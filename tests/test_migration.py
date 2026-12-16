@@ -157,6 +157,13 @@ def test_an_id_the_parser_does_not_read_is_lost(tmp_path):
     refused(corpus, Refusal.IDS_LOST, "ids lost in migration: docs:c.md")
 
 
+def test_a_path_format_note_is_not_an_id(tmp_path):
+    corpus = open_v1(tmp_path)
+    note(corpus, "index.md", (corpus.path / "index.md").read_text(encoding="utf-8")
+         + "\n**Path format**: All paths use `docs:{relative_path}` format (e.g., `docs:a.md`)\n")
+    assert corpus.migration.migrate().migrated == 2
+
+
 def test_the_lost_ids_are_listed_ten_and_a_count(tmp_path):
     corpus = open_v1(tmp_path)
     note(corpus, "extra.md", "".join(f"`docs:q{n:02d}.md`\n" for n in range(13)))

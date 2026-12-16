@@ -14,6 +14,7 @@ STALE = " ⏳ STALE"
 TRAILING_HINT = re.compile(r"\s*⚡ GREP - `(?P<hint>[^`]*)`$")
 TOKEN = re.compile(r"`([^`\n]+)`")
 DETAILED = re.compile(r"\s+[-–—]\s+Detailed Index\s*$")
+PLACEHOLDER = re.compile(r"\{[A-Za-z_]+\}")   # `{relative_path}`: the plugin's path-format note, not a path
 
 
 def _cells(line: str) -> list[str] | None:
@@ -32,9 +33,10 @@ def _cell_path(cell: str, extensions: tuple[str, ...]) -> str | None:
 
 
 def _id_of(token: str, source_ids: list[str]) -> tuple[str, str] | None:
-    """`(source, path)` of a `<source>:<path>` token whose source is one of `source_ids`."""
+    """`(source, path)` of a `<source>:<path>` token whose source is one of `source_ids` and whose path has no `{name}`
+    placeholder (expo's "All paths use `expo:{relative_path}` format")."""
     source, colon, path = token.partition(":")
-    return (source, path) if colon and path and source in source_ids else None
+    return (source, path) if colon and path and source in source_ids and not PLACEHOLDER.search(path) else None
 
 
 def parse_v1_line(line: str, source_ids: list[str], extensions: tuple[str, ...]) -> dict | None:
