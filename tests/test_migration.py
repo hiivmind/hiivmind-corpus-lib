@@ -157,11 +157,40 @@ def test_an_id_the_parser_does_not_read_is_lost(tmp_path):
     refused(corpus, Refusal.IDS_LOST, "ids lost in migration: docs:c.md")
 
 
+def test_a_path_format_note_is_not_an_id(tmp_path):
+    corpus = open_v1(tmp_path)
+    note(corpus, "index.md", (corpus.path / "index.md").read_text(encoding="utf-8")
+         + "\n**Path format**: All paths use `docs:{relative_path}` format (e.g., `docs:a.md`)\n")
+    assert corpus.migration.migrate().migrated == 2
+
+
 def test_the_lost_ids_are_listed_ten_and_a_count(tmp_path):
     corpus = open_v1(tmp_path)
+    for n in range(13):
+        note(corpus, f".source/docs/q{n:02d}.md", f"# q{n:02d}\n")
     note(corpus, "extra.md", "".join(f"`docs:q{n:02d}.md`\n" for n in range(13)))
     ids = ", ".join(f"docs:q{n:02d}.md" for n in range(10))
     refused(corpus, Refusal.IDS_LOST, f"ids lost in migration: {ids}, … and 3 more")
+
+
+def test_an_id_whose_file_is_missing_is_not_lost(tmp_path):
+    corpus = open_v1(tmp_path)
+    note(corpus, "skills/x/SKILL.md", "- `docs:gone.md` - an example\n")
+    assert corpus.migration.migrate().migrated == 2
+
+
+def test_a_sub_index_under_sections_migrates_tiered(tmp_path):
+    corpus = open_v1(tmp_path, "tiered")
+    guide = (corpus.path / "index-guide.md").read_text(encoding="utf-8")
+    (corpus.path / "index-guide.md").unlink()
+    note(corpus, "sections/guide.md", guide.replace("](index.md)", "](../index.md)") + "- **Gamma** `docs:c.md`\n")
+    main = (corpus.path / "index.md").read_text(encoding="utf-8").replace("index-guide.md", "sections/guide.md")
+    note(corpus, "index.md", main + "\n**Source:** `docs:guide/`\n")
+    result = corpus.migration.migrate()
+    assert (result.migrated, result.strategy, result.sections) == (3, "tiered", ("guide",))
+    entries = {e.id: e for e in corpus.index.load().entries}
+    assert (entries["docs:c.md"].section, entries["docs:c.md"].title, entries["docs:c.md"].summary) == ("guide", "Gamma", "")
+    assert (corpus.path / "index-guide.md").is_file() and not (corpus.path / "sections" / "guide.md").exists()
 
 
 def test_an_id_in_another_md_file_that_is_migrated_is_not_lost(tmp_path):
