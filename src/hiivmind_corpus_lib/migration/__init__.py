@@ -1,4 +1,5 @@
-"""`corpus.migration`: a v1 corpus (`index.md`, `index-*.md`) to v2 over the package's own writer and renderer (spec 7.11)."""
+"""`corpus.migration`: a v1 corpus (`index.md`, and `index-*.md` or `sections/*.md`) to v2 over the package's own writer and
+renderer (spec 7.11)."""
 
 from __future__ import annotations
 
@@ -33,6 +34,18 @@ class MigrationResult:
 def _lost(ids: list[str]) -> str:
     more = f", … and {len(ids) - SHOWN} more" if len(ids) > SHOWN else ""
     return f"ids lost in migration: {', '.join(ids[:SHOWN])}{more}"
+
+
+def _file_missing(corpus: Corpus, config, id_: str) -> bool:
+    """True when the file `<source>:<path>` names is not there: had the parser read the id, it would be skipped
+    (`FILE_MISSING`), so it is not lost (clickhouse's navigate skill names a knowledgebase file the upstream no longer has)."""
+    from ..sources import kind_of
+
+    source_id, _, rel_path = id_.partition(":")
+    source = next(s for s in config.sources if s.id == source_id)
+    kind = kind_of(source)
+    file = kind.locate(source, corpus, rel_path).file if kind else None
+    return file is None or not file.is_file()
 
 
 def _entry(parsed: dict, now) -> Entry:
@@ -92,9 +105,12 @@ class MigrationCapability:
         rendered: set[str] = set()
         for text in render_texts(config, index, corpus.name_in(config)).values():
             rendered |= _ids_in(text, source_ids, extensions, tables=True)
-        lost = sorted(v1_ids(path, source_ids, extensions) - rendered - {s.id for s in skipped})
+        unrendered = v1_ids(path, source_ids, extensions) - rendered - {s.id for s in skipped}
+        lost = sorted(i for i in unrendered if not _file_missing(corpus, config, i))
         if lost:
             raise MigrationRefused(Refusal.IDS_LOST, _lost(lost))
 
-        store.save(corpus, config=config, index=index)
+        # The render writes `index-<section>.md` at the root; a v1 sub-index elsewhere (`sections/<section>.md`) would stay.
+        moved = tuple(s["file"].relative_to(path).as_posix() for s in sections if s["file"].parent != path)
+        store.save(corpus, config=config, index=index, removes=moved)
         return MigrationResult(len(kept), tuple(skipped), strategy, tuple(s["id"] for s in sections))

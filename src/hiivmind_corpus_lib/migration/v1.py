@@ -8,7 +8,7 @@ from ..config import Config
 
 DEFAULT_EXTENSIONS = (".md", ".mdx")
 
-BULLET = re.compile(r"^\s*- \*\*(?P<title>.+?)\*\*(?: \((?P<date>\d{4}-\d{2}-\d{2})\))? `(?P<id>[^`]+)` (?P<rest>.*)$")
+BULLET = re.compile(r"^\s*- \*\*(?P<title>.+?)\*\*(?: \((?P<date>\d{4}-\d{2}-\d{2})\))? `(?P<id>[^`]+)`(?: (?P<rest>.*))?$")
 REST = re.compile(r"^(?:⚡ GREP )?- (?P<summary>.*)$")   # `- summary`, or flyio's bare `⚡ GREP - summary`
 STALE = " ⏳ STALE"
 TRAILING_HINT = re.compile(r"\s*⚡ GREP - `(?P<hint>[^`]*)`$")
@@ -33,25 +33,29 @@ def _cell_path(cell: str, extensions: tuple[str, ...]) -> str | None:
 
 
 def _id_of(token: str, source_ids: list[str]) -> tuple[str, str] | None:
-    """`(source, path)` of a `<source>:<path>` token whose source is one of `source_ids` and whose path has no `{name}`
-    placeholder (expo's "All paths use `expo:{relative_path}` format")."""
+    """`(source, path)` of a `<source>:<path>` token whose source is one of `source_ids`, whose path has no `{name}`
+    placeholder (expo's "All paths use `expo:{relative_path}` format") and does not end in `/` (clickhouse's "Source:
+    `clickhouse-docs:guides/`" names a directory)."""
     source, colon, path = token.partition(":")
-    return (source, path) if colon and path and source in source_ids and not PLACEHOLDER.search(path) else None
+    named = colon and path and source in source_ids and not path.endswith("/") and not PLACEHOLDER.search(path)
+    return (source, path) if named else None
 
 
 def parse_v1_line(line: str, source_ids: list[str], extensions: tuple[str, ...]) -> dict | None:
     """The entry a v1 line names, `{"id", "source", "path", "title", "summary", "grep_hint", "stale"}`; None for any other line.
 
     A bullet: `- **<title>**`, an optional `(<date>)`, the backticked `<source>:<path>`, then `- <summary>`, with the optional
-    markers ` ⚡ GREP - `<hint>`` and ` ⏳ STALE` after it, or a bare `⚡ GREP` before the `-` (no hint). A table row, only in a
+    markers ` ⚡ GREP - `<hint>`` and ` ⏳ STALE` after it, or a bare `⚡ GREP` before the `-` (no hint); or nothing after the
+    id (clickhouse's `- **<title>** `<id>``), which gives an empty summary. A table row, only in a
     corpus with one source: exactly one cell is a backticked path ending in an included extension; the title is the first
     cell without its backticks, the summary the last cell."""
     bullet = BULLET.match(line.rstrip("\n"))
     if bullet:
-        named, rest = _id_of(bullet.group("id"), source_ids), REST.match(bullet.group("rest"))
-        if not named or not rest:
+        bare = not (bullet.group("rest") or "").strip()
+        named, rest = _id_of(bullet.group("id"), source_ids), None if bare else REST.match(bullet.group("rest"))
+        if not named or not (bare or rest):
             return None
-        summary, stale = rest.group("summary").rstrip(), False
+        summary, stale = ("" if bare else rest.group("summary").rstrip()), False
         if summary.endswith(STALE.strip()):
             summary, stale = summary[: -len(STALE.strip())].rstrip(), True
         hint = TRAILING_HINT.search(summary)
@@ -90,9 +94,15 @@ def _ids_in(text: str, source_ids: list[str], extensions: tuple[str, ...], *, ta
 
 
 def _sub_indexes(corpus: Path) -> list[Path]:
-    """The sub-index files, `index-<section>.md` at the corpus root: the names `render-index.sh`, the process that writes
-    the index files, gives them. The v1 corpora this migrates use the same names."""
-    return sorted(Path(corpus).glob("index-*.md"))
+    """The sub-index files: `index-<section>.md` at the corpus root, the names `render-index.sh`, the process that writes
+    the index files, gives them; or `sections/<section>.md`, as clickhouse's main index links them."""
+    corpus = Path(corpus)
+    return sorted(corpus.glob("index-*.md")) + sorted(corpus.glob("sections/*.md"))
+
+
+def _section_id(sub: Path) -> str:
+    """The section a sub-index file holds: its name without `index-` and `.md`."""
+    return sub.stem.removeprefix("index-")
 
 
 def _index_files(corpus: Path) -> list[Path]:
@@ -133,18 +143,20 @@ def _blocks_by_heading(text: str) -> list[tuple[str, list[str]]]:
 
 
 def _sections(corpus: Path, main: str, subs: list[Path]) -> list[dict]:
-    """The section definitions, in the order the main index links to them: `id` (the file's slug), `title` (the sub-index's
-    h1 without " - Detailed Index", or the main index's heading), `description` (the italic line of that heading, or "")."""
-    slugs = [f.stem.removeprefix("index-") for f in subs]
-    order = {slug: main.find(f"index-{slug}.md") for slug in slugs}
-    slugs.sort(key=lambda s: (order[s] < 0, order[s], s))
+    """The section definitions, in the order the main index links to them: `id` (`_section_id`), `title` (the sub-index's
+    h1 without " - Detailed Index", or the main index's heading), `description` (the italic line of that heading, or ""),
+    `file` (the sub-index)."""
+    links = {sub: sub.relative_to(corpus).as_posix() for sub in subs}
+    order = {sub: main.find(link) for sub, link in links.items()}
+    subs = sorted(subs, key=lambda s: (order[s] < 0, order[s], _section_id(s)))
     sections = []
-    for slug in slugs:
-        linking = [(h, lines) for h, lines in _blocks_by_heading(main) if h and any(f"index-{slug}.md" in line for line in lines)]
+    for sub in subs:
+        linking = [(h, lines) for h, lines in _blocks_by_heading(main) if h and any(links[sub] in line for line in lines)]
         heading, lines = linking[-1] if linking else ("", [])
-        h1 = next((text[2:].strip() for text in (corpus / f"index-{slug}.md").read_text().splitlines() if text.startswith("# ")), "")
+        h1 = next((text[2:].strip() for text in sub.read_text().splitlines() if text.startswith("# ")), "")
         italic = next((text.strip()[1:-1] for text in lines if re.fullmatch(r"\*[^*].*[^*]\*", text.strip())), "")
-        sections.append({"id": slug, "title": DETAILED.sub("", h1) or heading or slug, "description": italic})
+        slug = _section_id(sub)
+        sections.append({"id": slug, "title": DETAILED.sub("", h1) or heading or slug, "description": italic, "file": sub})
     return sections
 
 
@@ -153,7 +165,7 @@ def _parse(corpus: Path, source_ids: list[str], extensions: tuple[str, ...]) -> 
     main = (corpus / "index.md").read_text()
     subs = _sub_indexes(corpus)
     sections = _sections(corpus, main, subs)
-    files = [(corpus / "index.md", None)] + [(corpus / f"index-{s['id']}.md", s["id"]) for s in sections]
+    files = [(corpus / "index.md", None)] + [(s["file"], s["id"]) for s in sections]
     found: dict[str, dict] = {}
     quick: list[str] = []
     for file, section in files:
