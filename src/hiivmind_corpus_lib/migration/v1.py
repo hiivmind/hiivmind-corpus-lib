@@ -51,11 +51,11 @@ def parse_v1_line(line: str, source_ids: list[str], extensions: tuple[str, ...])
     cell without its backticks, the summary the last cell."""
     bullet = BULLET.match(line.rstrip("\n"))
     if bullet:
-        bare = not (bullet.group("rest") or "").strip()
-        named, rest = _id_of(bullet.group("id"), source_ids), None if bare else REST.match(bullet.group("rest"))
-        if not named or not (bare or rest):
+        after = (bullet.group("rest") or "").strip()
+        named, rest = _id_of(bullet.group("id"), source_ids), REST.match(after) if after else None
+        if not named or (after and not rest):
             return None
-        summary, stale = ("" if bare else rest.group("summary").rstrip()), False
+        summary, stale = (rest.group("summary").rstrip() if rest else ""), False
         if summary.endswith(STALE.strip()):
             summary, stale = summary[: -len(STALE.strip())].rstrip(), True
         hint = TRAILING_HINT.search(summary)
